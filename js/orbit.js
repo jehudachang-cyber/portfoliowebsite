@@ -216,12 +216,12 @@
   }
 
   var panelDefs = [
-    function (g) { bigStat(g, '3.75', 'CGPA'); lineChart(g, 1); },
+    function (g) { bigStat(g, '3.85', 'CGPA'); lineChart(g, 1); },
     function (g) { codeLines(g); },
     function (g) { bars(g); bigStat(g, '', ''); g.fillStyle = 'rgba(0,230,118,0.9)'; g.font = '600 26px Arial'; g.fillText('IMPACT / SEMESTER', 40, 50); },
     function (g) { bigStat(g, 'SQL', 'PYTHON · SAS · R'); lineChart(g, 4); },
     function (g) { lineChart(g, 2); lineChart(g, 7); g.fillStyle = 'rgba(0,230,118,0.9)'; g.font = '600 26px Arial'; g.fillText('TREND ANALYSIS', 40, 50); },
-    function (g) { bigStat(g, "'27", "DEAN'S LIST ×3"); }
+    function (g) { bigStat(g, "'27", "DEAN'S LIST ×4"); }
   ];
 
   // FrontSide + lookAt(center): panels facing away from the camera are culled,
@@ -260,6 +260,14 @@
     mouseY = (e.clientY / window.innerHeight - 0.5) * 2;
   });
 
+  // Phones held upright stack the figure above the text; everything else is side by side
+  function stacked(w, h) { return w < 760 && h >= w; }
+
+  // pull back on narrow/portrait screens so the figure doesn't crowd the title
+  function restRadius() {
+    return 5.35 * (camera.aspect < 1 ? 1 + (1 - camera.aspect) * 0.9 : 1);
+  }
+
   function resize() {
     var w = canvas.clientWidth, h = canvas.clientHeight;
     if (canvas.width !== w || canvas.height !== h) {
@@ -268,7 +276,7 @@
       // On wide screens shift the scene centre to the right so the
       // headline on the left never covers the figure; keep it centred
       // on narrow screens where the text spans the full width anyway.
-      if (w >= 760) camera.setViewOffset(w, h, -w * 0.17, 0, w, h);
+      if (!stacked(w, h)) camera.setViewOffset(w, h, -w * 0.17, 0, w, h);
       else camera.clearViewOffset();
       camera.updateProjectionMatrix();
       layoutFigure();
@@ -283,16 +291,20 @@
     if (!portraitMesh) return;
     var w = canvas.clientWidth, h = canvas.clientHeight;
     var feetY = 0.30, s = 1;
+    // project from the resting camera, so mouse sway or a rotated phone can't skew the fit
+    camera.position.set(0, 1.5, restRadius());
+    camera.lookAt(0, 1.25, 0);
+    camera.updateMatrixWorld();
+    var sY = function (wy) {
+      var v = new THREE.Vector3(0, wy, 0).project(camera);
+      return (-v.y * 0.5 + 0.5) * h;
+    };
     if (w >= 900) {
       var titleEl = document.getElementById('hero-title');
       var tagEl = document.getElementById('hero-tag');
       var r = titleEl && titleEl.getBoundingClientRect();
       var tr = tagEl && tagEl.getBoundingClientRect();
       if (r && r.height) {
-        var sY = function (wy) {
-          var v = new THREE.Vector3(0, wy, 0).project(camera);
-          return (-v.y * 0.5 + 0.5) * h;
-        };
         var s0 = sY(0), B = (sY(2) - s0) / 2;
         // head at the headline's top, feet down at the small tagline text
         var botPx = (tr && tr.height) ? (tr.top + tr.height * 0.5) : r.bottom;
@@ -300,6 +312,15 @@
         var H = (r.top - s0) / B - feetW;
         if (H > 1 && H < 6) { feetY = feetW; s = H / BASE_H; }
       }
+    } else if (stacked(w, h)) {
+      // stand the figure between the nav and the first line of text, however tall the phone is
+      var textTop = document.getElementById('hero-eyebrow').offsetTop;
+      var headPx = document.getElementById('nav').offsetHeight + 6;
+      var s0m = sY(0), Bm = (sY(2) - s0m) / 2;
+      var feetM = (textTop - 18 - s0m) / Bm;
+      var Hm = (headPx - s0m) / Bm - feetM;
+      if (Hm > 0.5 && Hm < 5) { feetY = feetM; s = Hm / BASE_H; }
+      canvas.parentNode.style.setProperty('--text-top', textTop + 'px');
     }
     figure.scale.setScalar(s);
     figure.position.y = feetY;
@@ -327,9 +348,7 @@
     // gentle sway instead of endless drift, so the resting framing stays clean
     var azimuth = smooth * Math.PI * 1.0 + Math.sin(t * 0.28) * 0.045 + mouseX * 0.07;
     var lift = Math.sin(smooth * Math.PI);
-    var radius = 5.35 - lift * 0.25;
-    // pull back on narrow/portrait screens so the figure doesn't crowd the title
-    if (camera.aspect < 1) radius *= 1 + (1 - camera.aspect) * 0.9;
+    var radius = restRadius() - lift * 0.25;
     var height = 1.5 + lift * 0.12 - mouseY * 0.12 + Math.sin(t * 0.5) * 0.04;
 
     camera.position.set(Math.sin(azimuth) * radius, height, Math.cos(azimuth) * radius);
@@ -366,4 +385,6 @@
 
   resize();
   frame();
+  // webfonts can re-wrap the text the figure is measured against
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutFigure);
 })();
